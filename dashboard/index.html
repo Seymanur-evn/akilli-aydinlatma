@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Akıllı Aydınlatma Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', sans-serif; background: #0D1B2A; color: #fff; min-height: 100vh; padding: 24px; }
+  h1 { font-size: 22px; color: #14B8A6; margin-bottom: 6px; }
+  .subtitle { font-size: 13px; color: #64748B; margin-bottom: 24px; }
+  .status-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 28px; font-size: 13px; color: #94A3B8; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #EF4444; transition: background 0.3s; }
+  .dot.connected { background: #22C55E; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .card { background: #1E3A4F; border-radius: 12px; padding: 20px; border: 1px solid #0D9488; }
+  .card-label { font-size: 12px; color: #94A3B8; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .card-value { font-size: 32px; font-weight: 700; color: #14B8A6; }
+  .card-unit { font-size: 13px; color: #64748B; margin-top: 4px; }
+  .role-card { background: #1E3A4F; border-radius: 12px; padding: 24px; border: 2px solid #0D9488; text-align: center; margin-bottom: 24px; transition: all 0.4s; }
+  .role-card.acik { background: #064E3B; border-color: #22C55E; }
+  .role-icon { font-size: 48px; margin-bottom: 8px; }
+  .role-text { font-size: 28px; font-weight: 700; color: #94A3B8; }
+  .role-card.acik .role-text { color: #22C55E; }
+  .sensors { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 24px; }
+  .sensor-card { background: #1E3A4F; border-radius: 10px; padding: 16px; border: 1px solid #1E3A4F; text-align: center; }
+  .sensor-card.active { border-color: #F59E0B; }
+  .sensor-label { font-size: 12px; color: #94A3B8; margin-bottom: 6px; }
+  .sensor-value { font-size: 22px; font-weight: 700; color: #14B8A6; }
+  .sensor-ref { font-size: 11px; color: #64748B; margin-top: 4px; }
+  .sensor-ref .ref-val { color: #FBBF24; font-weight: 600; }
+  .sensor-ref .calib-text { color: #14B8A6; }
+  .log-box { background: #0A0F1A; border-radius: 10px; padding: 16px; border: 1px solid #1E3A4F; height: 160px; overflow-y: auto; font-family: 'Courier New', monospace; font-size: 12px; color: #14B8A6; }
+  .log-box p { margin-bottom: 4px; color: #64748B; }
+  .log-box p span { color: #14B8A6; }
+  .log-title { font-size: 13px; color: #94A3B8; margin-bottom: 8px; }
+  .badges { display: flex; gap: 12px; margin-bottom: 24px; flex-wrap: wrap; align-items: center; }
+  .badge { padding: 8px 18px; border-radius: 20px; font-size: 14px; font-weight: 600; background: #1E3A4F; color: #64748B; border: 1px solid #1E3A4F; transition: all 0.3s; }
+  .badge.on-hareket { background: #451A03; color: #F97316; border-color: #F97316; }
+  .badge.on-karanlik { background: #1E1B4B; color: #818CF8; border-color: #818CF8; }
+  .badge.manuel { background: #451A03; color: #F97316; border-color: #F97316; }
+  .badge.otomatik { background: #1E1B4B; color: #818CF8; border-color: #818CF8; }
+  .cmd-btn { padding: 12px 24px; border-radius: 8px; border: none; font-size: 14px; font-weight: 700; cursor: pointer; transition: opacity 0.2s; }
+  .cmd-btn:hover { opacity: 0.8; }
+  .cmd-ac    { background: #064E3B; color: #22C55E; }
+  .cmd-kapat { background: #1E3A4F; color: #94A3B8; border: 1px solid #334155; }
+  .cmd-auto  { background: #1E1B4B; color: #818CF8; }
+  .cmd-reset { background: #450A0A; color: #F87171; }
+  .cmd-learn { background: #422006; color: #FBBF24; border: 1px solid #FBBF24; }
+
+  /* Yapay Zeka Kartı */
+  .ai-card { background: linear-gradient(135deg, #1E3A4F 0%, #15293A 100%); border-radius: 12px; padding: 24px; border: 1px solid #14B8A6; margin-bottom: 24px; }
+  .ai-title { font-size: 15px; color: #14B8A6; font-weight: 700; margin-bottom: 18px; display: flex; align-items: center; gap: 8px; }
+  .ai-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .ai-stat { background: #0D1B2A; border-radius: 10px; padding: 16px; }
+  .ai-stat-label { font-size: 11px; color: #94A3B8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+  .ai-stat-value { font-size: 26px; font-weight: 700; color: #fff; }
+  .ai-stat-sub { font-size: 12px; color: #64748B; margin-top: 4px; }
+
+  /* Karşılaştırma bar */
+  .compare-wrap { margin-top: 8px; }
+  .compare-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .compare-label { font-size: 12px; color: #94A3B8; width: 90px; flex-shrink: 0; }
+  .compare-bar-wrap { flex: 1; background: #0D1B2A; border-radius: 6px; height: 22px; overflow: hidden; position: relative; }
+  .compare-bar { height: 22px; border-radius: 6px; transition: width 0.6s; display: flex; align-items: center; padding-left: 8px; font-size: 11px; font-weight: 700; color: #0D1B2A; }
+  .compare-bar.varsayilan { background: #64748B; }
+  .compare-bar.ogrenilen { background: #14B8A6; }
+  .compare-marker { position: absolute; top: 0; bottom: 0; width: 2px; background: #F97316; }
+
+  /* Öğrenme geçmişi */
+  .history-title { font-size: 12px; color: #94A3B8; margin: 16px 0 8px; }
+  .history-list { display: flex; flex-direction: column; gap: 6px; max-height: 120px; overflow-y: auto; }
+  .history-item { display: flex; justify-content: space-between; align-items: center; background: #0D1B2A; border-radius: 6px; padding: 8px 12px; font-size: 12px; }
+  .history-item .h-num { color: #14B8A6; font-weight: 700; }
+  .history-item .h-val { color: #FBBF24; }
+  .history-item .h-time { color: #64748B; }
+  .empty-hint { font-size: 12px; color: #64748B; text-align: center; padding: 16px; font-style: italic; }
+</style>
+</head>
+<body>
+
+<h1>🏠 Akıllı Aydınlatma Sistemi</h1>
+<p class="subtitle">BLM-0482 Nesnelerin İnterneti — Otonom Aydınlatma</p>
+
+<div class="status-bar">
+  <div class="dot" id="dot"></div>
+  <span id="conn-text">Bağlanıyor...</span>
+  <span style="margin-left:auto;font-size:12px" id="last-update">—</span>
+</div>
+
+<div class="role-card" id="role-card">
+  <div class="role-icon" id="role-icon">💡</div>
+  <div class="role-text" id="role-text">BEKLENIYOR</div>
+</div>
+
+<div class="badges">
+  <div class="badge" id="badge-hareket">🚶 Hareket YOK</div>
+  <div class="badge" id="badge-karanlik">☀️ Aydınlık</div>
+  <div class="badge otomatik" id="badge-mod">🤖 Otomatik</div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="card-label">Işık Seviyesi</div>
+    <div class="card-value" id="val-isik">—</div>
+    <div class="card-unit">0% karanlık — 100% aydınlık</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Hareket</div>
+    <div class="card-value" id="val-hareket">—</div>
+    <div class="card-unit">Algılama durumu</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Son Güncelleme</div>
+    <div class="card-value" style="font-size:20px" id="val-zaman">—</div>
+    <div class="card-unit">Timestamp</div>
+  </div>
+</div>
+
+<div class="sensors">
+  <div class="sensor-card" id="sc1">
+    <div class="sensor-label">Sensör 1</div>
+    <div class="sensor-value" id="val-d1">—</div>
+    <div class="sensor-ref" id="refwrap-d1">cm &middot; <span class="calib-text">Kalibrasyon...</span></div>
+  </div>
+  <div class="sensor-card" id="sc2">
+    <div class="sensor-label">Sensör 2</div>
+    <div class="sensor-value" id="val-d2">—</div>
+    <div class="sensor-ref" id="refwrap-d2">cm &middot; <span class="calib-text">Kalibrasyon...</span></div>
+  </div>
+</div>
+
+<!-- YAPAY ZEKA GÖZLEM KARTI -->
+<div class="ai-card">
+  <div class="ai-title">🧠 Işık Eşiği Öğrenme Sistemi</div>
+
+  <div class="ai-grid">
+    <div class="ai-stat">
+      <div class="ai-stat-label">Öğrenilen Eşik</div>
+      <div class="ai-stat-value" id="ai-esik">2000</div>
+      <div class="ai-stat-sub" id="ai-esik-yuzde">≈ %51 aydınlık seviyesi</div>
+    </div>
+    <div class="ai-stat">
+      <div class="ai-stat-label">Öğrenme Sayısı</div>
+      <div class="ai-stat-value" id="ai-sayi">0</div>
+      <div class="ai-stat-sub">"Lambayı Aç" ile öğrenildi</div>
+    </div>
+  </div>
+
+  <div class="compare-wrap">
+    <div class="compare-row">
+      <div class="compare-label">Varsayılan</div>
+      <div class="compare-bar-wrap">
+        <div class="compare-bar varsayilan" id="bar-varsayilan" style="width:51%">2000</div>
+      </div>
+    </div>
+    <div class="compare-row">
+      <div class="compare-label">Öğrenilen</div>
+      <div class="compare-bar-wrap">
+        <div class="compare-bar ogrenilen" id="bar-ogrenilen" style="width:51%">2000</div>
+        <div class="compare-marker" id="current-marker" style="left:0%"></div>
+      </div>
+    </div>
+    <div style="font-size:11px;color:#64748B;margin-top:4px">🟠 turuncu çizgi = şu anki ışık seviyesi</div>
+  </div>
+
+  <div class="history-title">📚 Öğrenme Geçmişi</div>
+  <div class="history-list" id="history-list">
+    <div class="empty-hint" id="history-empty">Henüz öğrenme yapılmadı. "Lambayı Aç" butonuna basarak sistemi eğitin.</div>
+  </div>
+</div>
+
+<!-- Manuel Kontrol -->
+<div class="log-title" style="margin-bottom:12px">🎮 Manuel Kontrol</div>
+<div style="display:flex;gap:12px;margin-bottom:24px;flex-wrap:wrap">
+  <button class="cmd-btn cmd-ac"    onclick="sendCmd('LAMBA_AC')">💡 Lambayı Aç (Öğret)</button>
+  <button class="cmd-btn cmd-kapat" onclick="sendCmd('LAMBA_KAPAT')">🌑 Lambayı Kapat (Öğret)</button>
+  <button class="cmd-btn cmd-auto"  onclick="sendCmd('AUTO')">🤖 Otomatik Mod</button>
+  <button class="cmd-btn cmd-learn" onclick="sendCmd('RESET_LEARNING')">🧠 Öğrenmeyi Sıfırla</button>
+  <button class="cmd-btn cmd-reset" onclick="sendCmd('RESET')">🔄 Sistemi Sıfırla</button>
+</div>
+
+<div class="log-title">📡 Gelen Mesajlar</div>
+<div class="log-box" id="log"></div>
+
+<script>
+// NOT: Bu demo projede public bir MQTT broker (HiveMQ) kullanılmaktadır.
+// Prod/gerçek kullanımda private broker + kullanıcı adı/şifre (auth) kullanılmalıdır.
+const broker   = 'ws://broker.hivemq.com:8000/mqtt';
+const topic    = 'ev_isik/14/telemetry';
+const topicCmd = 'ev_isik/14/command';
+
+let lastLearnCount = 0;
+let learningHistory = [];
+
+// Referans kalibrasyonu (ESP32'ye dokunmadan, dashboard tarafında)
+const CALIBRATION_DURATION_MS = 5000; // 5 saniye
+let calibrationStartTime = Date.now();
+let calibrationSamples = { d1: [], d2: [] };
+let referenceValues = { d1: null, d2: null };
+let isCalibrating = true;
+
+function startCalibration() {
+  calibrationStartTime = Date.now();
+  calibrationSamples = { d1: [], d2: [] };
+  referenceValues = { d1: null, d2: null };
+  isCalibrating = true;
+  ['d1','d2'].forEach(k => {
+    const el = document.getElementById('refwrap-' + k);
+    if (el) el.innerHTML = 'cm &middot; <span class="calib-text">Kalibrasyon...</span>';
+  });
+}
+
+function processCalibration(d1, d2) {
+  if (!isCalibrating) return;
+
+  const elapsed = Date.now() - calibrationStartTime;
+
+  if (d1 > 0) calibrationSamples.d1.push(d1);
+  if (d2 > 0) calibrationSamples.d2.push(d2);
+
+  if (elapsed >= CALIBRATION_DURATION_MS) {
+    isCalibrating = false;
+    ['d1','d2'].forEach(k => {
+      const arr = calibrationSamples[k];
+      if (arr.length > 0) {
+        const avg = arr.reduce((a,b) => a+b, 0) / arr.length;
+        referenceValues[k] = avg;
+      }
+    });
+    renderReferences();
+  } else {
+    const remaining = Math.ceil((CALIBRATION_DURATION_MS - elapsed) / 1000);
+    ['d1','d2'].forEach(k => {
+      const el = document.getElementById('refwrap-' + k);
+      if (el) el.innerHTML = 'cm &middot; <span class="calib-text">Kalibrasyon... ' + remaining + 's</span>';
+    });
+  }
+}
+
+function renderReferences() {
+  ['d1','d2'].forEach(k => {
+    const el = document.getElementById('refwrap-' + k);
+    if (!el) return;
+    if (referenceValues[k] !== null) {
+      el.innerHTML = 'cm &middot; Referans: <span class="ref-val">' + referenceValues[k].toFixed(1) + '</span> cm';
+    } else {
+      el.innerHTML = 'cm &middot; Referans: <span class="ref-val">—</span>';
+    }
+  });
+}
+
+const client = mqtt.connect(broker, {
+  clientId: 'dashboard_' + Math.random().toString(16).slice(2,8),
+  clean: true,
+  reconnectPeriod: 3000,
+});
+
+client.on('connect', () => {
+  document.getElementById('dot').classList.add('connected');
+  document.getElementById('conn-text').textContent = 'MQTT Bağlı — broker.hivemq.com';
+  client.subscribe(topic);
+  addLog('Bağlandı, dinleniyor: ' + topic);
+});
+
+client.on('error', (e) => {
+  document.getElementById('conn-text').textContent = 'Bağlantı hatası';
+  addLog('HATA: ' + e.message);
+});
+
+client.on('reconnect', () => {
+  document.getElementById('dot').classList.remove('connected');
+  document.getElementById('conn-text').textContent = 'Yeniden bağlanıyor...';
+});
+
+client.on('message', (t, payload) => {
+  try {
+    const data = JSON.parse(payload.toString());
+    const v = data.values;
+
+    const acik = v.role === 1;
+    const roleCard = document.getElementById('role-card');
+    roleCard.className = 'role-card' + (acik ? ' acik' : '');
+    document.getElementById('role-icon').textContent = acik ? '💡' : '🌑';
+    document.getElementById('role-text').textContent = acik ? 'RÖLE AÇIK — LAMBA YANIYOR' : 'RÖLE KAPALI';
+
+    const bh = document.getElementById('badge-hareket');
+    bh.textContent = v.hareket ? '🚶 Hareket VAR' : '🚶 Hareket YOK';
+    bh.className = 'badge' + (v.hareket ? ' on-hareket' : '');
+
+    const bk = document.getElementById('badge-karanlik');
+    bk.textContent = v.karanlik ? '🌙 Karanlık' : '☀️ Aydınlık';
+    bk.className = 'badge' + (v.karanlik ? ' on-karanlik' : '');
+
+    const bm = document.getElementById('badge-mod');
+    const mod = v.mod || 'otomatik';
+    bm.textContent = mod === 'manuel' ? '🔧 Manuel Mod' : '🤖 Otomatik Mod';
+    bm.className = 'badge ' + mod;
+
+    const isikYuzde = Math.round((1 - v.isik / 4095) * 100);
+    document.getElementById('val-isik').textContent = isikYuzde + '%';
+    document.getElementById('val-hareket').textContent = v.hareket ? 'VAR' : 'YOK';
+    document.getElementById('val-zaman').textContent = data.timestamp ? data.timestamp.slice(11,19) : '—';
+
+    [v.d1, v.d2].forEach((d, i) => {
+      document.getElementById('val-d' + (i+1)).textContent = d < 0 ? 'YAKIN' : d.toFixed(1);
+      document.getElementById('sc' + (i+1)).className = 'sensor-card' + (d < 0 ? ' active' : '');
+    });
+
+    processCalibration(v.d1, v.d2);
+
+    const ogrenilenEsik = v.ogrenilen_esik !== undefined ? v.ogrenilen_esik : 2000;
+    const ogrenmeSayisi = v.ogrenme_sayisi !== undefined ? v.ogrenme_sayisi : 0;
+
+    document.getElementById('ai-esik').textContent = Math.round(ogrenilenEsik);
+    const ogrenilenYuzde = Math.round((1 - ogrenilenEsik / 4095) * 100);
+    document.getElementById('ai-esik-yuzde').textContent = '≈ %' + ogrenilenYuzde + ' aydınlık seviyesi';
+    document.getElementById('ai-sayi').textContent = ogrenmeSayisi;
+
+    const varsayilanPct = Math.round((1 - 2000 / 4095) * 100);
+    const ogrenilenPct  = Math.round((1 - ogrenilenEsik / 4095) * 100);
+
+    const barVars = document.getElementById('bar-varsayilan');
+    barVars.style.width = Math.max(varsayilanPct, 8) + '%';
+    barVars.textContent = '2000 (≈%' + varsayilanPct + ')';
+
+    const barOgr = document.getElementById('bar-ogrenilen');
+    barOgr.style.width = Math.max(ogrenilenPct, 8) + '%';
+    barOgr.textContent = Math.round(ogrenilenEsik) + ' (≈%' + ogrenilenPct + ')';
+
+    document.getElementById('current-marker').style.left = Math.min(Math.max(isikYuzde, 0), 100) + '%';
+
+    if (ogrenmeSayisi > lastLearnCount) {
+      const now = new Date().toLocaleTimeString('tr-TR');
+      const islemTipi = v.role === 1 ? 'AÇ' : 'KAPAT';
+      learningHistory.unshift({ num: ogrenmeSayisi, esik: Math.round(ogrenilenEsik), isik: isikYuzde, time: now, islem: islemTipi });
+      learningHistory = learningHistory.slice(0, 10);
+      lastLearnCount = ogrenmeSayisi;
+      renderHistory();
+    }
+
+    document.getElementById('last-update').textContent = 'Son: ' + new Date().toLocaleTimeString('tr-TR');
+    addLog(payload.toString().slice(0, 120) + '...');
+  } catch(e) {
+    addLog('Parse hatası: ' + e.message);
+  }
+});
+
+function renderHistory() {
+  const list = document.getElementById('history-list');
+  const empty = document.getElementById('history-empty');
+  if (learningHistory.length > 0 && empty) empty.remove();
+
+  list.innerHTML = learningHistory.map(h => {
+    const badgeColor = h.islem === 'AÇ' ? '#22C55E' : '#94A3B8';
+    return `<div class="history-item">
+      <span><span class="h-num">#${h.num}</span> <span style="color:${badgeColor};font-weight:700">[${h.islem}]</span> — o anki ışık: <span class="h-val">%${h.isik}</span></span>
+      <span>yeni eşik: <span class="h-val">${h.esik}</span></span>
+      <span class="h-time">${h.time}</span>
+    </div>`;
+  }).join('');
+}
+
+function sendCmd(cmd) {
+  if (client.connected) {
+    client.publish(topicCmd, cmd);
+    addLog('Komut gönderildi: ' + cmd);
+    if (cmd === 'RESET_LEARNING') {
+      learningHistory = [];
+      lastLearnCount = 0;
+      renderHistory();
+      document.getElementById('history-list').innerHTML = '<div class="empty-hint" id="history-empty">Henüz öğrenme yapılmadı. "Lambayı Aç" butonuna basarak sistemi eğitin.</div>';
+    }
+    if (cmd === 'RESET') {
+      startCalibration();
+      addLog('Referans kalibrasyonu yeniden başlatıldı (5 saniye)');
+    }
+  } else {
+    addLog('HATA: MQTT bağlı değil, komut gönderilemedi');
+  }
+}
+
+function addLog(msg) {
+  const box = document.getElementById('log');
+  const p = document.createElement('p');
+  const t = new Date().toLocaleTimeString('tr-TR');
+  p.innerHTML = '<span>[' + t + ']</span> ' + msg;
+  box.appendChild(p);
+  box.scrollTop = box.scrollHeight;
+}
+</script>
+</body>
+</html>

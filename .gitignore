@@ -1,0 +1,12 @@
+# Gerçek WiFi/MQTT bilgilerini içeren dosya - ASLA commit edilmez
+esp32/secrets.h
+
+# Arduino IDE / PlatformIO
+*.hex
+*.bin
+.pio/
+build/
+
+# OS
+.DS_Store
+Thumbs.db
